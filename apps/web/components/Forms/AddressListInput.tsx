@@ -14,7 +14,7 @@ import {
   UseFormRegister,
   UseFormSetValue,
 } from "react-hook-form";
-import { Address, createPublicClient, http, namehash, zeroAddress } from "viem";
+import { Address, createPublicClient, http, zeroAddress } from "viem";
 import { mainnet } from "viem/chains";
 import { normalize } from "viem/ens";
 
@@ -92,82 +92,21 @@ export function AddressListInput({
     if (ensAddresses.length) {
       setEnsLoading(true);
 
-      const client = createPublicClient({ chain: mainnet, transport: http() });
-      const ENS_REGISTRY = "0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e" as Address;
-
-      const resolverCalls: any[] = ensAddresses.map(
-        ({ name }) => ({
-          address: ENS_REGISTRY,
-          functionName: "resolver",
-          args: [namehash(name)],
-          abi: [
-            {
-              name: "resolver",
-              type: "function",
-              stateMutability: "view",
-              inputs: [{ name: "node", type: "bytes32" }],
-              outputs: [{ type: "address" }],
-            },
-          ],
-        }),
-      );
-
-      const resolverResults = await client.multicall({
-        contracts: resolverCalls,
-      }) as any[];
-
-      type AddrMeta = { slot: number; contract: any };
-
-      const addrMeta: AddrMeta[] = resolverResults.flatMap((r, i) => {
-        if (r.status !== "success") return [];
-        const resolverAddr = r.result as Address;
-
-        const { name, index: slot } = ensAddresses[i];
-
-        return [
-          {
-            slot,
-            contract: {
-              address: resolverAddr,
-              functionName: "addr",
-              args: [namehash(name)],
-              abi: [
-                {
-                  name: "addr",
-                  type: "function",
-                  stateMutability: "view",
-                  inputs: [{ name: "node", type: "bytes32" }],
-                  outputs: [{ type: "address" }],
-                },
-              ],
-            } as const,
-          },
-        ];
+      const client = createPublicClient({
+        chain: mainnet,
+        transport: http(),
+        batch: { multicall: true },
       });
 
-      const addrResults = await client.multicall({
-        contracts: addrMeta.map((m) => m.contract),
-      }) as any[];
-
       await Promise.all(
-        addrResults.map(async (res, i) => {
-          const { slot } = addrMeta[i];
-
-          if (res.status === "success" && res.result !== zeroAddress) {
-            newAddresses[slot] = res.result as Address;
-          } else {
-            // Try resolve with universal resolver
-            const name = ensAddresses[addrMeta[i].slot].name;
-            const resolved = await client.getEnsAddress({
-              name,
-            });
+        ensAddresses.map(async ({ index, name }) => {
+          try {
+            const resolved = await client.getEnsAddress({ name });
             if (resolved) {
-              newAddresses[slot] = resolved;
-            } else {
-              if (res.status === "failure") {
-                console.error(`ENS resolution failed for: ${name}`, res.error);
-              }
+              newAddresses[index] = resolved;
             }
+          } catch (error) {
+            console.error(`ENS resolution failed for: ${name}`, error);
           }
         }),
       );
