@@ -95,7 +95,8 @@ export function AddressListInput({
       const client = createPublicClient({
         chain: mainnet,
         transport: http(),
-        batch: { multicall: true },
+        // Fits about 20 lookups per request, so long lists avoid RPC rate limits
+        batch: { multicall: { batchSize: 8_192 } },
       });
 
       await Promise.all(
